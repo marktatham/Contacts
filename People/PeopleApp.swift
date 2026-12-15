@@ -7,8 +7,15 @@ struct PeopleApp: App {
         WindowGroup {
             RootView()
         }
-        .modelContainer(for: [Contact.self, ContextGroup.self])
+        .modelContainer(container)
     }
+
+    private let container: ModelContainer = {
+        #if DEBUG
+        if DemoMode.isOn { return DemoMode.makeContainer() }
+        #endif
+        return try! ModelContainer(for: Contact.self, ContextGroup.self)
+    }()
 }
 
 struct RootView: View {

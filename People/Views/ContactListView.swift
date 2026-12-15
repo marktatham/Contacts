@@ -118,6 +118,9 @@ struct ContactListView: View {
             sheetContent(which)
                 .environment(toast)
         }
+        #if DEBUG
+        .onAppear { if let demo = DemoMode.initialSheet { sheet = demo } }
+        #endif
     }
 
     // MARK: Pieces
