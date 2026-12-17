@@ -21,7 +21,9 @@ struct ContactEditView: View {
     @State private var city = ""
     @State private var postcode = ""
     @State private var country = ""
-    @State private var notes = ""
+    /// Notes live in a plain reference box, not @State, so typing in the
+    /// notes box never re-renders this whole form. Read once, on Save.
+    @State private var notes = NotesBuffer()
 
     @State private var showingNewGroup = false
     @State private var newGroupName = ""
@@ -40,7 +42,7 @@ struct ContactEditView: View {
             _city = State(initialValue: c.city)
             _postcode = State(initialValue: c.postcode)
             _country = State(initialValue: c.country)
-            _notes = State(initialValue: c.notes)
+            _notes = State(initialValue: NotesBuffer(c.notes))
         }
     }
 
@@ -92,8 +94,7 @@ struct ContactEditView: View {
             }
 
             Section {
-                TextField("Anything worth remembering", text: $notes, axis: .vertical)
-                    .lineLimit(3...10)
+                NotesEditor(buffer: notes)
             } header: {
                 Text("Notes")
             } footer: {
@@ -141,6 +142,7 @@ struct ContactEditView: View {
     private func save() {
         let target: Contact
         var previous: PreviousValues?
+        let before = contact?.payload(previous: nil).syncedFields
         if let contact {
             previous = PreviousValues(phone: contact.phone, email: contact.email, street: contact.street)
             target = contact
@@ -160,13 +162,61 @@ struct ContactEditView: View {
         target.city = city.trimmed
         target.postcode = postcode.trimmed
         target.country = country.trimmed
-        target.notes = notes.trimmed
+        target.notes = notes.text.trimmed
         target.updatedAt = Date()
         try? modelContext.save()
 
-        if Preferences.syncToApple {
+        // Notes and context never go to Apple Contacts, so an edit that only
+        // touched those skips the Contacts write entirely.
+        let appleFieldsChanged = contact == nil || before != target.payload(previous: nil).syncedFields
+        if Preferences.syncToApple && (appleFieldsChanged || target.appleContactID == nil || target.syncError != nil) {
             Task { await ContactSync.push(target, previous: previous) }
         }
         dismiss()
+    }
+}
+
+/// Holds the notes text while editing. A class, so writing to it doesn't
+/// invalidate the form that owns it.
+final class NotesBuffer {
+    var text: String
+    init(_ text: String = "") { self.text = text }
+}
+
+/// Multi-line notes box. Keeps its own @State so each keystroke only
+/// redraws this view, and uses TextEditor (UITextView) which stays fast
+/// with long text, unlike a vertically growing TextField inside a Form.
+private struct NotesEditor: View {
+    let buffer: NotesBuffer
+    @State private var text: String
+    @FocusState private var focused: Bool
+
+    init(buffer: NotesBuffer) {
+        self.buffer = buffer
+        _text = State(initialValue: buffer.text)
+    }
+
+    var body: some View {
+        TextEditor(text: $text)
+            .focused($focused)
+            .frame(minHeight: 88)
+            .overlay(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text("Anything worth remembering")
+                        .foregroundStyle(.tertiary)
+                        .padding(.top, 8)
+                        .padding(.leading, 5)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onChange(of: text) { _, new in buffer.text = new }
+            .toolbar {
+                if focused {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("Done") { focused = false }
+                    }
+                }
+            }
     }
 }

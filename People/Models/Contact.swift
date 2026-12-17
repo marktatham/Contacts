@@ -131,6 +131,14 @@ extension Contact {
     }
 }
 
+extension ContactPayload {
+    /// The fields that are written to Apple Contacts, for spotting edits
+    /// that don't need a sync.
+    var syncedFields: [String] {
+        [firstName, lastName, company, phone, email, street, city, postcode, country]
+    }
+}
+
 /// Values before an edit, so the matching entry in Apple Contacts is
 /// replaced instead of a second number or email being added.
 struct PreviousValues {
